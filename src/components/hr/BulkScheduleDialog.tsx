@@ -8,13 +8,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
 import { toISODate } from "@/lib/crm";
-import { CLIENT_KINDS, INTERNAL_KINDS, INTERVIEW_MODES, positionAnswerOf, stageForLevel, stageIndex, stageTone, useCrm } from "@/lib/hr/model";
+import { CLIENT_KINDS, INTERNAL_KINDS, INTERVIEW_MODES, positionAnswerOf, stageForKind, stageForLevel, stageIndex, stageTone, useCrm } from "@/lib/hr/model";
 import { F, useOpenReset } from "./dialogs";
 import { NativeSelect, Pill, useAction } from "./ui";
+import { fromIstParts, istDay } from "@/lib/hr/time";
 
 const PRE: Record<"internal" | "client", string[]> = {
-  internal: ["Sourced", "Screening", "Shortlisted"],
-  client: ["Internal Interview", "CV Sent to Client"],
+  internal: ["Sourced", "Pre-screening"],
+  client: ["Internal Interview", "Shortlisted"],
 };
 const GAPS = [
   { value: "0", label: "Same time for everyone" },
@@ -25,7 +26,7 @@ const GAPS = [
   { value: "60", label: "Every hour" },
 ];
 
-const fmtTime = (d: Date) => d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+const fmtTime = (d: Date) => d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
 
 /** Schedule one interview session for many candidates of a requirement at once. Times can be changed per person later. */
 const BulkScheduleDialog = ({ open, onOpenChange, jobId, onScheduled, level = "internal" }: {
@@ -49,7 +50,7 @@ const BulkScheduleDialog = ({ open, onOpenChange, jobId, onScheduled, level = "i
     setStageFilter("pre");
     setQ("");
     setPicked(new Set());
-    const tomorrow = toISODate(new Date(Date.now() + 86400000));
+    const tomorrow = istDay(new Date(Date.now() + 86400000));
     const jj = crm.job.get(j);
     const c = jj?.client_id ? crm.client.get(jj.client_id) : undefined;
     setForm(level === "client"
@@ -80,7 +81,7 @@ const BulkScheduleDialog = ({ open, onOpenChange, jobId, onScheduled, level = "i
   const toggle = (id: string) => setPicked((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const selected = crm.applications.filter((a) => picked.has(a.id));
-  const start = form.date && form.time ? new Date(`${form.date}T${form.time}`) : null;
+  const start = form.date && form.time ? new Date(fromIstParts(form.date, form.time)) : null;
   const gap = Number(form.gap);
   const end = start && selected.length ? new Date(start.getTime() + gap * 60000 * (selected.length - 1)) : null;
   const jobRow = crm.job.get(job);
@@ -99,15 +100,16 @@ const BulkScheduleDialog = ({ open, onOpenChange, jobId, onScheduled, level = "i
         const { error } = await supabase.from("crm_interviews").insert(rows.slice(i, i + 200));
         if (error) throw error;
       }
-      const toMove = ordered.filter((a) => stageIndex(a.stage) < stageIndex(target)).map((a) => a.id);
+      const moveTo = stageForKind(form.kind);
+      const toMove = ordered.filter((a) => stageIndex(a.stage) < stageIndex(moveTo)).map((a) => a.id);
       if (toMove.length) {
-        const { error } = await supabase.from("crm_applications").update({ stage: target }).in("id", toMove);
+        const { error } = await supabase.from("crm_applications").update({ stage: moveTo, outcome: moveTo === "Trial" ? "Trial scheduled" : "Scheduled" }).in("id", toMove);
         if (error) throw error;
       }
       await supabase.from("crm_candidates").update({ status: "In Process" }).in("id", ordered.map((a) => a.candidate_id)).in("status", ["New", "Contacted", "Interested"]);
       await supabase.from("crm_activities").insert(rows.map((r, i) => ({
         candidate_id: ordered[i].candidate_id, job_id: jobRow.id, application_id: ordered[i].id, kind: "interview",
-        content: `${form.kind} scheduled (${form.mode}) for ${new Date(r.scheduled_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`,
+        content: `${form.kind} scheduled (${form.mode}) for ${new Date(r.scheduled_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}`,
         created_by: user?.id ?? null, created_by_email: user?.email ?? null,
       })));
       return true;
@@ -182,7 +184,7 @@ const BulkScheduleDialog = ({ open, onOpenChange, jobId, onScheduled, level = "i
         <DialogFooter className="items-center gap-3">
           {start && selected.length > 0 && (
             <span className="text-sm text-muted-foreground sm:mr-auto">
-              {selected.length} candidate(s) on {start.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })}, {gap && end ? `${fmtTime(start)} to ${fmtTime(end)}` : `all at ${fmtTime(start)}`}
+              {selected.length} candidate(s) on {start.toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short" })}, {gap && end ? `${fmtTime(start)} to ${fmtTime(end)}` : `all at ${fmtTime(start)}`}
             </span>
           )}
           <Button onClick={save} disabled={busy || !selected.length || !start}>

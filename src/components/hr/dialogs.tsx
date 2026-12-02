@@ -10,11 +10,12 @@ import { useToast } from "@/hooks/use-toast";
 import { DEPARTMENTS } from "@/lib/site";
 import { CRM_SOURCES, DEPARTMENT_NAMES, cleanPhone, normalizeCvLink, phoneKey, todayISO } from "@/lib/crm";
 import {
-  CLIENT_KINDS, CLIENT_STATUSES, INTERNAL_KINDS, INTERVIEW_KINDS, INTERVIEW_MODES, levelOfKind, stageForLevel, JOB_STATUSES, LEVELS, PRIORITIES, PROPERTY_TYPES,
+  CLIENT_KINDS, CLIENT_STATUSES, INTERNAL_KINDS, INTERVIEW_KINDS, INTERVIEW_MODES, levelOfKind, stageForLevel, stageForKind, JOB_STATUSES, LEVELS, PRIORITIES, PROPERTY_TYPES,
   type Application, type Candidate, type Client, type Job, type Task,
   addCandidatesToJob, insertRow, logEvent, moveStage, stageIndex, updateRow, useCrm,
 } from "@/lib/hr/model";
 import { NativeSelect, Pill, useAction } from "./ui";
+import { fmtWhen, fromIst, istNowPlus } from "@/lib/hr/time";
 
 /** Runs `fn` each time a dialog opens, but not on re-renders while it is open (so typing is never wiped). */
 export const useOpenReset = (open: boolean, fn: () => void) => {
@@ -369,11 +370,7 @@ export const AddToJobDialog = ({ open, onOpenChange, jobId, candidateIds }: { op
 
 /* -------------------------------------------------------- Schedule interview */
 
-const localNowPlus = (h: number) => {
-  const d = new Date(Date.now() + h * 3600000);
-  d.setMinutes(0, 0, 0);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-};
+const localNowPlus = (h: number) => istNowPlus(h);
 
 export const ScheduleDialog = ({ open, onOpenChange, applicationId, level }: { open: boolean; onOpenChange: (v: boolean) => void; applicationId?: string; level?: "internal" | "client" }) => {
   const run = useAction();
@@ -403,11 +400,11 @@ export const ScheduleDialog = ({ open, onOpenChange, applicationId, level }: { o
     if (!app || !f.when) return;
     setBusy(true);
     const ok = await run(async () => {
-      await insertRow("crm_interviews", { application_id: app.id, kind: f.kind, mode: f.mode, scheduled_at: new Date(f.when).toISOString(), location: f.location || null, interviewer: f.interviewer || null, feedback: f.feedback || null });
-      await logEvent({ candidate_id: app.candidate_id, job_id: app.job_id, application_id: app.id, kind: "interview", content: `${f.kind} scheduled (${f.mode}) for ${new Date(f.when).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` });
-      const target = stageForLevel(levelOfKind(f.kind));
+      await insertRow("crm_interviews", { application_id: app.id, kind: f.kind, mode: f.mode, scheduled_at: fromIst(f.when), location: f.location || null, interviewer: f.interviewer || null, feedback: f.feedback || null });
+      await logEvent({ candidate_id: app.candidate_id, job_id: app.job_id, application_id: app.id, kind: "interview", content: `${f.kind} scheduled (${f.mode}) for ${fmtWhen(fromIst(f.when))}` });
+      const target = stageForKind(f.kind);
       if (stageIndex(app.stage) < stageIndex(target)) {
-        await moveStage(app, target, { job: jobMap.get(app.job_id), candidate: candMap.get(app.candidate_id), applications, documents });
+        await moveStage(app, target, { job: jobMap.get(app.job_id), candidate: candMap.get(app.candidate_id), applications, documents }, { outcome: target === "Trial" ? "Trial scheduled" : "Scheduled" });
       }
       return true;
     }, { success: "Interview scheduled", refresh: ["crm_interviews", "crm_applications", "crm_candidates"] });

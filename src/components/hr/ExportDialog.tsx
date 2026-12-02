@@ -12,8 +12,8 @@ import { useOpenReset } from "./dialogs";
 
 export type ExportRow = { c: Candidate; a?: Application; jobTitle?: string; branch?: string; interviewAt?: string; iv?: Interview };
 
-const ivDate = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { weekday: "short", day: "2-digit", month: "short", year: "numeric" });
-const ivTime = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+const ivDate = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "2-digit", month: "short", year: "numeric" });
+const ivTime = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
 
 type Col = { id: string; label: string; get: (r: ExportRow) => string; group: "Candidate" | "Form answers" | "Your columns" };
 
@@ -26,7 +26,7 @@ const STD: Col[] = [
   { id: "iv_venue", label: "Venue / link", get: (r) => r.iv?.location || "" },
   { id: "iv_interviewer", label: "Interviewer", get: (r) => r.iv?.interviewer || "" },
   { id: "iv_status", label: "Interview status", get: (r) => r.iv?.status || "" },
-  { id: "iv_result", label: "Result", get: (r) => r.iv?.result || "" },
+  { id: "iv_result", label: "Interview result", get: (r) => r.iv?.result || "" },
   { id: "position", label: "Applied for", get: (r) => r.jobTitle || r.c.job_role || "" },
   { id: "branch", label: "Branch", get: (r) => r.branch || "" },
   { id: "client_interview", label: "Client interview on", get: (r) => (r.interviewAt ? formatDateTime(r.interviewAt) : "") },
@@ -42,6 +42,7 @@ const STD: Col[] = [
   { id: "phone", label: "Phone", get: (r) => r.c.phone || "" },
   { id: "email", label: "Email", get: (r) => r.c.email || "" },
   { id: "stage", label: "Stage", get: (r) => r.a?.stage || "" },
+  { id: "outcome", label: "Result", get: (r) => r.a?.outcome || "" },
   { id: "status", label: "Status", get: (r) => r.c.status || "" },
   { id: "source", label: "Source", get: (r) => r.c.source || "" },
   { id: "interview_at", label: "Interview at", get: (r) => (r.c.interview_at ? formatDateTime(r.c.interview_at) : "") },

@@ -11,16 +11,14 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { todayISO, toISODate, waLink } from "@/lib/crm";
 import {
-  INTERVIEW_RESULTS, INTERVIEW_STATUSES, RESULT_TONE, type Interview, levelOfKind, logEvent, moveStage, positionAnswerOf, updateRow, useCrm,
+  INTERVIEW_RESULTS, INTERVIEW_STATUSES, RESULT_TONE, type Interview, levelOfKind, logEvent, needsTrial, setOutcome, positionAnswerOf, updateRow, useCrm,
 } from "@/lib/hr/model";
 import { EmptyState, NativeSelect, PageHeader, Pill, useAction, useHrUi } from "@/components/hr/ui";
+import { fmtDay, fmtTime, fromIst, istDay, istInput } from "@/lib/hr/time";
 
-const toLocalInput = (iso: string) => {
-  const d = new Date(iso);
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-};
-const dayLabel = (iso: string) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
-const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+const toLocalInput = (iso: string) => istInput(iso);
+const dayLabel = (day: string) => fmtDay(day + "T12:00:00+05:30");
+const timeLabel = (iso: string) => fmtTime(iso);
 
 /** Step 4 (level "internal": our own screening) or Step 5 (level "client": client interview and any extra rounds). */
 const InterviewsPage = ({ level }: { level: "internal" | "client" }) => {
@@ -44,7 +42,7 @@ const InterviewsPage = ({ level }: { level: "internal" | "client" }) => {
       if (levelOfKind(i.kind) !== level) return false;
       const app = crm.application.get(i.application_id);
       if (!app || (jobFilter && app.job_id !== jobFilter)) return false;
-      if (view === "today") return toISODate(new Date(i.scheduled_at)) === today && i.status !== "Cancelled";
+      if (view === "today") return istDay(i.scheduled_at) === today && i.status !== "Cancelled";
       if (view === "upcoming") return i.scheduled_at >= cutoff && i.status !== "Cancelled";
       if (view === "pending") return (i.scheduled_at < cutoff || i.status === "Completed") && i.result === "Pending" && i.status !== "Cancelled";
       if (view === "past") return i.scheduled_at < cutoff;
@@ -57,7 +55,7 @@ const InterviewsPage = ({ level }: { level: "internal" | "client" }) => {
     const m = new Map<string, { key: string; jobId: string; date: string; items: Interview[] }>();
     list.forEach((i) => {
       const app = crm.application.get(i.application_id)!;
-      const date = toISODate(new Date(i.scheduled_at));
+      const date = istDay(i.scheduled_at);
       const key = `${app.job_id}|${date}`;
       if (!m.has(key)) m.set(key, { key, jobId: app.job_id, date, items: [] });
       m.get(key)!.items.push(i);
@@ -65,7 +63,7 @@ const InterviewsPage = ({ level }: { level: "internal" | "client" }) => {
     return [...m.values()];
   }, [list, crm.application]);
 
-  const todayAll = crm.interviews.filter((i) => levelOfKind(i.kind) === level && i.status !== "Cancelled" && toISODate(new Date(i.scheduled_at)) === today);
+  const todayAll = crm.interviews.filter((i) => levelOfKind(i.kind) === level && i.status !== "Cancelled" && istDay(i.scheduled_at) === today);
   const todayDone = todayAll.filter((i) => i.status === "Completed").length;
   const isDone = (i: Interview) => i.status === "Completed";
   const pendingCount = crm.interviews.filter((i) => levelOfKind(i.kind) === level && (i.scheduled_at < new Date(Date.now() - 2 * 3600000).toISOString() || i.status === "Completed") && i.result === "Pending" && i.status !== "Cancelled").length;
@@ -82,29 +80,52 @@ const InterviewsPage = ({ level }: { level: "internal" | "client" }) => {
 
   const changeTime = async (i: Interview, local: string) => {
     if (!local) return;
-    const iso = new Date(local).toISOString();
+    const iso = fromIst(local);
     const app = crm.application.get(i.application_id);
     await run(async () => {
       await updateRow("crm_interviews", i.id, { scheduled_at: iso, status: "Scheduled" });
-      if (app) await logEvent({ candidate_id: app.candidate_id, job_id: app.job_id, application_id: app.id, kind: "interview", content: `${i.kind} rescheduled to ${new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}` });
+      if (app) await logEvent({ candidate_id: app.candidate_id, job_id: app.job_id, application_id: app.id, kind: "interview", content: `${i.kind} rescheduled to ${new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}` });
     }, { refresh: ["crm_interviews"] });
   };
 
-  /** Passed internal → Step 5 (send profile to client). Passed client rounds → Step 6 (documents). */
+  /**
+   * Passed internal → Shortlisted for the client. Passed client interview → Trial (kitchen/bar roles)
+   * or Selected / physical round. Passed trial or physical round → Documents.
+   */
   const offerNextStep = async (ids: string[]) => {
-    const from = level === "internal" ? "Internal Interview" : "Client Interview";
-    const to = level === "internal" ? "CV Sent to Client" : "Documents";
-    const apps = ids.map((id) => crm.interviews.find((i) => i.id === id)).map((i) => i && crm.application.get(i.application_id))
-      .filter((x, k, arr): x is NonNullable<typeof x> => !!x && x.stage === from && arr.findIndex((y) => y?.id === x.id) === k);
-    if (!apps.length) return;
-    const question = level === "internal"
-      ? `${apps.length} candidate(s) passed the internal interview. Move them to Step 5 (client interview)?`
-      : `${apps.length} candidate(s) passed. Are ALL client rounds done for them? Click OK to move them to Document Verification, or Cancel if the client still has another round (schedule it from here).`;
-    if (!confirm(question)) return;
-    await run(async () => {
-      for (const x of apps) await moveStage(x, to, { job: crm.job.get(x.job_id), candidate: crm.candidate.get(x.candidate_id), applications: crm.applications, documents: crm.documents });
-    }, { refresh: ["all"] });
-    toast({ title: `${apps.length} moved to ${level === "internal" ? "Step 5 · client interview" : "Document Verification"}`, description: level === "client" ? "Their document checklists were created." : "Send their profiles to the client and schedule the client round." });
+    const seen = new Set<string>();
+    const pairs = ids.map((id) => crm.interviews.find((i) => i.id === id)).flatMap((i) => {
+      const a = i && crm.application.get(i.application_id);
+      if (!i || !a || seen.has(a.id)) return [];
+      seen.add(a.id);
+      return [{ i, a }];
+    });
+    const ctxFor = (a: (typeof pairs)[number]["a"]) => ({ job: crm.job.get(a.job_id), candidate: crm.candidate.get(a.candidate_id), applications: crm.applications, documents: crm.documents });
+    if (level === "internal") {
+      const apps = pairs.map((p) => p.a).filter((a) => a.stage === "Internal Interview");
+      if (!apps.length || !confirm(`${apps.length} candidate(s) passed the internal interview. Shortlist them for the client interview?`)) return;
+      await run(async () => { for (const a of apps) await setOutcome(a, "Passed", ctxFor(a)); }, { refresh: ["all"] });
+      toast({ title: `${apps.length} shortlisted for the client interview`, description: "Share the client's date, and schedule the client round once they confirm." });
+      return;
+    }
+    const plan = pairs.flatMap(({ i, a }) => {
+      const title = crm.job.get(a.job_id)?.title;
+      if (a.stage === "Trial") return [{ a, outcome: "Trial passed" }];
+      if (a.stage === "Physical Round") return [{ a, outcome: "Passed" }];
+      if (a.stage !== "Client Interview") return [];
+      if (/trial/i.test(i.kind)) return [{ a, outcome: "Passed – trial pending" }];
+      return [{ a, outcome: needsTrial(title) ? "Passed – trial pending" : "" }];
+    });
+    const auto = plan.filter((p) => p.outcome);
+    const ask = plan.filter((p) => !p.outcome);
+    if (ask.length) {
+      const selected = confirm(`${ask.length} candidate(s) passed the client interview.\n\nOK = Selected by the client (move to documents).\nCancel = the client wants a physical round.`);
+      ask.forEach((p) => { p.outcome = selected ? "Selected" : "Passed – physical round"; });
+    }
+    const all = [...auto, ...ask];
+    if (!all.length) return;
+    await run(async () => { for (const p of all) await setOutcome(p.a, p.outcome, ctxFor(p.a)); }, { refresh: ["all"] });
+    toast({ title: `Results saved for ${all.length} candidate(s)`, description: all.map((p) => `${crm.candidate.get(p.a.candidate_id)?.full_name}: ${p.outcome}`).join(" · ") });
   };
 
   const setResult = async (ids: string[], result: string) => {
@@ -139,7 +160,7 @@ const InterviewsPage = ({ level }: { level: "internal" | "client" }) => {
 
   const bulkReschedule = async () => {
     if (!reschedule.when || !selIds.length) return;
-    const start = new Date(reschedule.when).getTime();
+    const start = new Date(fromIst(reschedule.when)).getTime();
     const gap = Number(reschedule.gap) * 60000;
     const ordered = list.filter((i) => selIds.includes(i.id));
     await run(async () => {
@@ -211,7 +232,7 @@ const InterviewsPage = ({ level }: { level: "internal" | "client" }) => {
     const client = j?.client_id ? crm.client.get(j.client_id) : undefined;
     return [
       `Dear ${c?.full_name.split(" ")[0] ?? "Candidate"},`,
-      `Your ${i.kind.toLowerCase()} for ${j?.title ?? "the position"}${client ? ` at ${client.name}` : ""} is scheduled on ${new Date(i.scheduled_at).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })} at ${timeLabel(i.scheduled_at)}.`,
+      `Your ${i.kind.toLowerCase()} for ${j?.title ?? "the position"}${client ? ` at ${client.name}` : ""} is scheduled on ${new Date(i.scheduled_at).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" })} at ${timeLabel(i.scheduled_at)}.`,
       i.mode === "Online" ? (i.location ? `Meeting link: ${i.location}` : "We will share the meeting link shortly.") : i.location ? `Venue: ${i.location}` : "",
       i.interviewer ? `You will meet: ${i.interviewer}` : "",
       i.feedback ? `Note: ${i.feedback}` : "",

@@ -271,7 +271,7 @@ export const Reports = () => {
     const sort = (m: Map<string, number>) => [...m.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }));
     return {
       apps: apps.length, joined: joined.length, avgDays: days.length ? Math.round(days.reduce((s, d) => s + d, 0) / days.length) : null,
-      funnel: ["Sourced", "Screening", "Shortlisted", "Internal Interview", "CV Sent to Client", "Client Interview", "Documents", "Offer", "Joined"].map((s) => ({ label: s, value: reached(s), tone: STAGES.find((x) => x.value === s)?.dot })),
+      funnel: ["Sourced", "Pre-screening", "Internal Interview", "Shortlisted", "Client Interview", "Trial", "Physical Round", "Documents", "Offer", "Joined"].map((s) => ({ label: s, value: reached(s), tone: STAGES.find((x) => x.value === s)?.dot })),
       byClient: sort(byClient), byDept: sort(byDept), srcJoined: sort(srcJoined), reasons: sort(reasons).slice(0, 8),
       sources: CRM_SOURCES.map((s) => ({ label: s, value: candidatesNew.filter((c) => c.source === s).length })).filter((x) => x.value).sort((a, b) => b.value - a.value),
       newCandidates: candidatesNew.length,

@@ -33,7 +33,7 @@ export const downloadStyledWorkbook = async (opts: {
   const company = opts.company ?? "Alba Enterprise";
   wb.creator = company;
   wb.created = new Date();
-  const today = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  const today = new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" });
 
   const banner = (ws: import("exceljs").Worksheet, width: number, title: string, subtitle: string) => {
     const span = Math.max(width, 3);

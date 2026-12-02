@@ -155,6 +155,7 @@ export type Database = {
           joining_date: string | null
           joined_on: string | null
           rejection_reason: string | null
+          outcome: string | null
           created_by: string | null
           created_at: string
           updated_at: string
@@ -177,6 +178,7 @@ export type Database = {
           joining_date?: string | null
           joined_on?: string | null
           rejection_reason?: string | null
+          outcome?: string | null
           created_by?: string | null
           created_at?: string
           updated_at?: string
@@ -199,6 +201,7 @@ export type Database = {
           joining_date?: string | null
           joined_on?: string | null
           rejection_reason?: string | null
+          outcome?: string | null
           created_by?: string | null
           created_at?: string
           updated_at?: string

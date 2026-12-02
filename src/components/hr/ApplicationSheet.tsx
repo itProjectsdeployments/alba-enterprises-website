@@ -16,11 +16,10 @@ import { formatDate, formatDateTime, normalizeCvLink, todayISO, waLink } from "@
 import {
   DOC_STATUSES, DOC_TONE, DOC_TYPES, INTERVIEW_RESULTS, INTERVIEW_STATUSES, OFFER_STATUSES, PROCESS_STEPS, RESULT_TONE, STAGES, STAGE_VALUES,
   type Application, type CrmDocument, type Followup, type Interview,
-  deleteRow, insertRow, levelOfKind, logEvent, moveStage, openCv, openDocument, screeningScore, stageTone, updateRow, uploadDocument, useActivities, useCrm,
+  deleteRow, insertRow, levelOfKind, logEvent, moveStage, setOutcome, stagesForJob, OUTCOMES, OUTCOME_TONE, openCv, openDocument, screeningScore, stageTone, updateRow, uploadDocument, useActivities, useCrm,
 } from "@/lib/hr/model";
 import { NativeSelect, Pill, ScoreInput, useAction, useHrUi } from "./ui";
 
-const FLOW = STAGE_VALUES.filter((s) => !["Rejected", "Dropped"].includes(s));
 
 const ApplicationSheet = ({ id, onClose }: { id: string | null; onClose: () => void }) => {
   const crm = useCrm();
@@ -61,6 +60,8 @@ const ApplicationSheet = ({ id, onClose }: { id: string | null; onClose: () => v
   const ctx = { job, candidate, applications: crm.applications, documents: crm.documents };
   const currentStep = app.stage === "Joined" ? 8 : (STAGES.find((s) => s.value === app.stage)?.step ?? 0);
   const closed = app.stage === "Rejected" || app.stage === "Dropped";
+  // This vacancy's flow: Trial for kitchen/bar roles, Physical Round for the rest.
+  const FLOW = stagesForJob(job.title, app.stage).filter((s) => !["Rejected", "Dropped"].includes(s));
   const flowIdx = FLOW.indexOf(app.stage);
   const next = flowIdx >= 0 && flowIdx < FLOW.length - 1 ? FLOW[flowIdx + 1] : null;
 
@@ -69,6 +70,13 @@ const ApplicationSheet = ({ id, onClose }: { id: string | null; onClose: () => v
     const r = await run(() => moveStage(app, stage, ctx, extra), { refresh: ["all"] });
     setBusy(false);
     if (r) toast({ title: `Moved to ${stage}`, description: r.notes.join(" · ") || undefined });
+  };
+
+  const pickOutcome = async (v: string) => {
+    setBusy(true);
+    const r = await run(() => setOutcome(app, v || null, ctx), { refresh: ["all"] });
+    setBusy(false);
+    if (r && r !== app.stage) toast({ title: `${v} → moved to ${r}` });
   };
 
   const patchApp = (patch: Partial<Application>, success?: string) => run(() => updateRow("crm_applications", app.id, patch), { success, refresh: ["crm_applications"] });
@@ -91,7 +99,6 @@ const ApplicationSheet = ({ id, onClose }: { id: string | null; onClose: () => v
   const sendToClient = async () => {
     if (client?.contact_phone) window.open(`${waLink(client.contact_phone)}?text=${encodeURIComponent(profileText)}`, "_blank", "noopener,noreferrer");
     else { await navigator.clipboard.writeText(profileText).catch(() => {}); toast({ title: "Profile copied", description: "Client has no phone saved, so paste it into WhatsApp or email." }); }
-    if (flowIdx < FLOW.indexOf("CV Sent to Client")) go("CV Sent to Client");
   };
 
   const joiningText = [
@@ -173,7 +180,7 @@ const ApplicationSheet = ({ id, onClose }: { id: string | null; onClose: () => v
             {closed ? (
               <>
                 <span className="text-sm text-muted-foreground">Closed: {app.rejection_reason || app.stage}</span>
-                <Button size="sm" variant="outline" onClick={() => go("Screening", { rejection_reason: null })} disabled={busy}>Reopen</Button>
+                <Button size="sm" variant="outline" onClick={() => go("Pre-screening", { rejection_reason: null })} disabled={busy}>Reopen</Button>
               </>
             ) : (
               <>
@@ -183,7 +190,12 @@ const ApplicationSheet = ({ id, onClose }: { id: string | null; onClose: () => v
                     Move to {next}
                   </Button>
                 )}
-                <div className="w-48"><NativeSelect value={app.stage} onChange={(v) => v !== app.stage && go(v)} options={FLOW} className="h-9" /></div>
+                <div className="w-44"><NativeSelect value={app.stage} onChange={(v) => v !== app.stage && go(v)} options={FLOW} className="h-9" /></div>
+                {OUTCOMES[app.stage] && (
+                  <div className="w-56" title="Result of this stage">
+                    <NativeSelect value={app.outcome ?? ""} onChange={pickOutcome} options={OUTCOMES[app.stage]} placeholder="Result…" className={`h-9 ${OUTCOME_TONE(app.outcome)}`} />
+                  </div>
+                )}
                 <div className="flex items-center gap-1 ml-auto">
                   <Input className="h-9 w-48" placeholder="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
                   <Button size="sm" variant="ghost" className="text-rose-700" onClick={() => go("Rejected", { rejection_reason: reason || "Rejected" })} disabled={busy}><XCircle className="w-4 h-4 mr-1" />Reject</Button>
@@ -220,22 +232,22 @@ const ApplicationSheet = ({ id, onClose }: { id: string | null; onClose: () => v
               <Textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (app.screening_notes ?? "") && patchApp({ screening_notes: notes || null }, "Notes saved")} placeholder="Communication, grooming, salary expectations, availability..." />
             </div>
             <div className="flex flex-wrap gap-2">
-              {flowIdx < FLOW.indexOf("Shortlisted") && <Button variant="outline" onClick={() => go("Shortlisted")} disabled={busy}><Check className="w-4 h-4 mr-1" />Shortlist</Button>}
+              {flowIdx < FLOW.indexOf("Pre-screening") && <Button variant="outline" onClick={() => go("Pre-screening", { outcome: "Pre-screening asked" })} disabled={busy}><Check className="w-4 h-4 mr-1" />Ask for pre-screening</Button>}
               <Button onClick={() => ui.openSchedule(app.id, "internal")}><CalendarPlus className="w-4 h-4 mr-1" />Schedule internal interview</Button>
             </div>
           </TabsContent>
 
           {/* Step 4: internal interview */}
           <TabsContent value="internal" className="space-y-4 pt-4">
-            <p className="text-sm text-muted-foreground">Your own screening interview. If the candidate passes, they move to the client interview (Step 5).</p>
+            <p className="text-sm text-muted-foreground">Internal pre-screening interview. If the candidate passes, they are shortlisted for the client interview (Step 5).</p>
             <Button onClick={() => ui.openSchedule(app.id, "internal")}><CalendarPlus className="w-4 h-4 mr-1" />Schedule internal interview</Button>
             {internalIvs.length === 0 && <p className="text-sm text-muted-foreground">No internal interview yet.</p>}
-            {internalIvs.map((iv) => <InterviewRow key={iv.id} iv={iv} onPassed={() => app.stage === "Internal Interview" && confirm("Passed the internal interview. Move to Step 5 (client interview)?") && go("CV Sent to Client")} />)}
+            {internalIvs.map((iv) => <InterviewRow key={iv.id} iv={iv} onPassed={() => app.stage === "Internal Interview" && confirm("Passed the internal interview. Shortlist for the client interview?") && go("Shortlisted")} />)}
           </TabsContent>
 
           {/* Step 5: client interview & selection (any number of rounds) */}
           <TabsContent value="client" className="space-y-4 pt-4">
-            <p className="text-sm text-muted-foreground">Send the profile, then add every round the client wants: final interview, trial, physical or extra rounds. When all are passed, move the candidate to documents.</p>
+            <p className="text-sm text-muted-foreground">Schedule the client interview once the candidate confirms the client's date. Then set the Result above: trial pending, physical round, selected or rejected. The candidate moves on automatically.</p>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={sendToClient}><Send className="w-4 h-4 mr-1" />Send profile to client{client?.contact_phone ? " on WhatsApp" : ""}</Button>
               <Button variant="ghost" onClick={async () => { await navigator.clipboard.writeText(profileText); toast({ title: "Profile summary copied" }); }}><Copy className="w-4 h-4 mr-1" />Copy summary</Button>

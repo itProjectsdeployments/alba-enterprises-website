@@ -164,7 +164,7 @@ export const normalizeDepartment = (v: string): string => {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export const toISODate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-export const todayISO = () => toISODate(new Date());
+export const todayISO = () => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date()).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}`; };
 
 /** Accepts Date objects, Excel serials, ISO and dd/mm/yyyy strings. */
 export const parseDateCell = (v: unknown): string | null => {
@@ -200,7 +200,7 @@ export const formatDate = (iso?: string | null) => {
 export const formatDateTime = (iso?: string | null) => {
   if (!iso) return "";
   const d = new Date(iso);
-  return d.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
 };
 
 export const followUpState = (c: Pick<Candidate, "next_follow_up" | "status">) => {

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { formatDate, todayISO, toISODate } from "@/lib/crm";
+import { istDay } from "@/lib/hr/time";
 import {
   DOC_TONE, INTERVIEW_RESULTS, INTERVIEW_STATUSES, OFFER_STATUSES, RESULT_TONE, type Application,
   moveStage, screeningScore, stageTone, updateRow, useCrm,
@@ -42,17 +43,17 @@ export const Screening = () => {
   const move = useMover();
   const [job, setJob] = useState("");
   const [stage, setStage] = useState("");
-  const STAGES3 = ["Sourced", "Screening", "Shortlisted"];
+  const STAGES3 = ["Sourced", "Pre-screening"];
   const all = crm.applications.filter((a) => STAGES3.includes(a.stage));
   const rows = all.filter((a) => (!job || a.job_id === job) && (!stage || a.stage === stage))
     .sort((a, b) => STAGES3.indexOf(a.stage) - STAGES3.indexOf(b.stage) || (screeningScore(b) ?? 0) - (screeningScore(a) ?? 0));
 
   const score = (a: Application, k: keyof Application, v: number | null) =>
-    run(async () => { await updateRow("crm_applications", a.id, { [k]: v, ...(a.stage === "Sourced" ? { stage: "Screening" } : {}) }); }, { refresh: ["crm_applications"] });
+    run(async () => { await updateRow("crm_applications", a.id, { [k]: v, ...(a.stage === "Sourced" ? { stage: "Pre-screening" } : {}) }); }, { refresh: ["crm_applications"] });
 
   return (
     <div>
-      <PageHeader step={3} title="Screening & Shortlisting" subtitle="Rate skills, experience, communication and grooming, then shortlist the best for your internal interview (Step 4)." />
+      <PageHeader step={3} title="Pre-screening" subtitle="Ask candidates for pre-screening, rate skills, experience, communication and grooming, then schedule the internal pre-screening interview (Step 4)." />
       <div className="flex flex-wrap gap-2 mb-5">
         <JobFilter value={job} onChange={setJob} jobIds={all.map((a) => a.job_id)} />
         <div className="flex gap-1 flex-wrap">
@@ -87,8 +88,8 @@ export const Screening = () => {
                     <td className="px-3 py-2.5"><Pill tone={stageTone(a.stage)}>{a.stage}</Pill></td>
                     <td className="px-3 py-2.5">
                       <div className="flex gap-1 justify-end">
-                        {(a.stage === "Sourced" || a.stage === "Screening") && <Button size="sm" variant="outline" onClick={() => move(a, "Shortlisted")}><Check className="w-3.5 h-3.5 mr-1" />Shortlist</Button>}
-                        {a.stage === "Shortlisted" && <Button size="sm" variant="outline" onClick={() => ui.openSchedule(a.id, "internal")}><CalendarPlus className="w-3.5 h-3.5 mr-1" />Internal interview</Button>}
+                        {a.stage === "Sourced" && <Button size="sm" variant="outline" onClick={() => move(a, "Pre-screening", { outcome: "Pre-screening asked" })}><Check className="w-3.5 h-3.5 mr-1" />Ask for pre-screening</Button>}
+                        {a.stage === "Pre-screening" && <Button size="sm" variant="outline" onClick={() => ui.openSchedule(a.id, "internal")}><CalendarPlus className="w-3.5 h-3.5 mr-1" />Schedule pre-screening</Button>}
                         <Button size="icon" variant="ghost" className="h-8 w-8 text-rose-700" title="Reject" onClick={() => move(a, "Rejected", { rejection_reason: "Not suitable at screening" })}><XCircle className="w-4 h-4" /></Button>
                       </div>
                     </td>
@@ -126,7 +127,7 @@ export const Interviews = () => {
 
   const groups = useMemo(() => {
     const m = new Map<string, typeof list>();
-    list.forEach((i) => { const d = toISODate(new Date(i.scheduled_at)); m.set(d, [...(m.get(d) || []), i]); });
+    list.forEach((i) => { const d = istDay(i.scheduled_at); m.set(d, [...(m.get(d) || []), i]); });
     return [...m.entries()];
   }, [list]);
 
@@ -150,7 +151,7 @@ export const Interviews = () => {
         <div className="space-y-6">
           {groups.map(([date, items]) => (
             <div key={date}>
-              <p className={`text-sm font-semibold mb-2 ${date === today ? "text-primary" : ""}`}>{date === today ? "Today · " : ""}{new Date(date + "T00:00:00").toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}</p>
+              <p className={`text-sm font-semibold mb-2 ${date === today ? "text-primary" : ""}`}>{date === today ? "Today · " : ""}{new Date(date + "T12:00:00").toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" })}</p>
               <div className="rounded-xl border bg-card divide-y">
                 {items.map((i) => {
                   const a = crm.application.get(i.application_id);
@@ -158,7 +159,7 @@ export const Interviews = () => {
                   const j = a ? crm.job.get(a.job_id) : undefined;
                   return (
                     <div key={i.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-                      <span className="w-16 font-semibold tabular-nums">{new Date(i.scheduled_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</span>
+                      <span className="w-16 font-semibold tabular-nums">{new Date(i.scheduled_at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })}</span>
                       <button onClick={() => a && ui.openApplication(a.id)} className="flex-1 min-w-[200px] text-left">
                         <span className="font-medium hover:text-primary block">{c?.full_name}</span>
                         <span className="text-xs text-muted-foreground">{i.kind} · {i.mode} · {j?.title}{j?.client_id ? ` · ${crm.client.get(j.client_id)?.name}` : ""}</span>

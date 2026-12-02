@@ -43,9 +43,9 @@ export interface ProcessStep {
 export const PROCESS_STEPS: ProcessStep[] = [
   { n: 1, title: "Requirement Analysis", short: "Requirements", description: "Understand the property, departments, positions and timelines.", icon: ClipboardList, path: "/hr/requirements" },
   { n: 2, title: "Candidate Sourcing", short: "Sourcing", description: "Find suitable candidates from the network and database.", icon: Search, path: "/hr/candidates" },
-  { n: 3, title: "Screening & Shortlisting", short: "Screening", description: "Skill, experience, communication and grooming checks.", icon: UserCheck, path: "/hr/screening" },
-  { n: 4, title: "Internal Interview", short: "Internal", description: "Our own screening interview before the client sees the candidate.", icon: Video, path: "/hr/interviews" },
-  { n: 5, title: "Client Interview & Selection", short: "Client", description: "Final client interview plus trials, physical or any extra rounds.", icon: Handshake, path: "/hr/client-interviews" },
+  { n: 3, title: "Pre-screening", short: "Pre-screening", description: "Ask candidates for pre-screening; skill, experience, communication and grooming checks.", icon: UserCheck, path: "/hr/screening" },
+  { n: 4, title: "Internal Interview", short: "Internal", description: "Our internal pre-screening interview. Passed candidates are shortlisted for the client.", icon: Video, path: "/hr/interviews" },
+  { n: 5, title: "Client Interview & Selection", short: "Client", description: "Client interview, then trial (kitchen/bar roles) or physical round, until selected.", icon: Handshake, path: "/hr/client-interviews" },
   { n: 6, title: "Document Verification", short: "Documents", description: "Check documents, experience and references.", icon: FileCheck2, path: "/hr/documents" },
   { n: 7, title: "Offer & Joining", short: "Offers", description: "Coordinate offers, joining dates and reporting.", icon: FileSignature, path: "/hr/offers" },
   { n: 8, title: "Follow-up & Support", short: "Follow-ups", description: "Support after joining to ensure client satisfaction.", icon: HeartHandshake, path: "/hr/followups" },
@@ -54,11 +54,12 @@ export const PROCESS_STEPS: ProcessStep[] = [
 /** Pipeline stages for a candidate on a requirement, mapped to the process step they belong to. */
 export const STAGES = [
   { value: "Sourced", step: 2, tone: "bg-slate-100 text-slate-700 border-slate-200", dot: "bg-slate-400" },
-  { value: "Screening", step: 3, tone: "bg-sky-100 text-sky-800 border-sky-200", dot: "bg-sky-500" },
-  { value: "Shortlisted", step: 3, tone: "bg-indigo-100 text-indigo-800 border-indigo-200", dot: "bg-indigo-500" },
+  { value: "Pre-screening", step: 3, tone: "bg-sky-100 text-sky-800 border-sky-200", dot: "bg-sky-500" },
   { value: "Internal Interview", step: 4, tone: "bg-amber-100 text-amber-800 border-amber-200", dot: "bg-amber-500" },
-  { value: "CV Sent to Client", step: 5, tone: "bg-violet-100 text-violet-800 border-violet-200", dot: "bg-violet-500" },
+  { value: "Shortlisted", step: 5, tone: "bg-indigo-100 text-indigo-800 border-indigo-200", dot: "bg-indigo-500" },
   { value: "Client Interview", step: 5, tone: "bg-orange-100 text-orange-800 border-orange-200", dot: "bg-orange-500" },
+  { value: "Trial", step: 5, tone: "bg-fuchsia-100 text-fuchsia-800 border-fuchsia-200", dot: "bg-fuchsia-500" },
+  { value: "Physical Round", step: 5, tone: "bg-violet-100 text-violet-800 border-violet-200", dot: "bg-violet-500" },
   { value: "Documents", step: 6, tone: "bg-cyan-100 text-cyan-800 border-cyan-200", dot: "bg-cyan-500" },
   { value: "Offer", step: 7, tone: "bg-lime-100 text-lime-800 border-lime-200", dot: "bg-lime-500" },
   { value: "Joined", step: 7, tone: "bg-emerald-100 text-emerald-800 border-emerald-200", dot: "bg-emerald-500" },
@@ -70,6 +71,52 @@ export const STAGE_VALUES = STAGES.map((s) => s.value) as string[];
 export const ACTIVE_STAGES = STAGE_VALUES.filter((s) => !["Joined", "Rejected", "Dropped"].includes(s));
 export const stageTone = (s: string) => STAGES.find((x) => x.value === s)?.tone ?? "bg-muted text-muted-foreground border-border";
 export const stageIndex = (s: string) => STAGE_VALUES.indexOf(s);
+
+/** Kitchen, bakery and bar roles always have a trial after the client interview; others may get a physical round. */
+export const needsTrial = (title?: string | null) =>
+  /chef|cook|commi|cdp|bak|pastry|patiss|tandoor|halwai|bartend|mixolog|barista|bar tender/i.test(title || "");
+
+/** Stage dropdown for a vacancy: Trial for trial roles, Physical Round for the rest (plus the current stage). */
+export const stagesForJob = (title?: string | null, current?: string) => {
+  const trial = needsTrial(title);
+  return STAGE_VALUES.filter((s) => s === current || (s === "Trial" ? trial : s === "Physical Round" ? !trial : true));
+};
+
+/** What happened at each stage. Picking some results moves the candidate on automatically (see OUTCOME_MOVES). */
+export const OUTCOMES: Record<string, string[]> = {
+  "Sourced": ["Contacted", "No response", "Not interested"],
+  "Pre-screening": ["Pre-screening asked", "Responded", "No response", "Not interested"],
+  "Internal Interview": ["Scheduled", "Passed", "On hold", "Failed", "No-show"],
+  "Shortlisted": ["Client date shared", "Availability confirmed", "Not available"],
+  "Client Interview": ["Scheduled", "Passed – trial pending", "Passed – physical round", "Selected", "On hold", "Rejected by client", "Dropped by client", "No-show"],
+  "Trial": ["Trial pending", "Trial scheduled", "Trial passed", "Trial failed", "No-show"],
+  "Physical Round": ["Invitation sent", "Scheduled", "Passed", "Failed", "No-show"],
+  "Documents": ["Pending", "Partially received", "Verified"],
+  "Offer": ["Offer letter awaited", "Offer letter sent", "Offer accepted", "Offer declined"],
+  "Joined": ["Invoice pending", "Invoice sent", "Payment received"],
+  "Rejected": ["Failed internal interview", "Rejected by client", "Failed trial", "Failed physical round", "Not suitable"],
+  "Dropped": ["Not interested", "Not responding", "Took another offer", "Salary mismatch", "Dropped by client"],
+};
+/** stage|result -> [next stage, result there]. */
+export const OUTCOME_MOVES: Record<string, [string, string | null]> = {
+  "Internal Interview|Passed": ["Shortlisted", null],
+  "Internal Interview|Failed": ["Rejected", "Failed internal interview"],
+  "Client Interview|Passed – trial pending": ["Trial", "Trial pending"],
+  "Client Interview|Passed – physical round": ["Physical Round", "Invitation sent"],
+  "Client Interview|Selected": ["Documents", "Pending"],
+  "Client Interview|Rejected by client": ["Rejected", "Rejected by client"],
+  "Client Interview|Dropped by client": ["Dropped", "Dropped by client"],
+  "Trial|Trial passed": ["Documents", "Pending"],
+  "Trial|Trial failed": ["Rejected", "Failed trial"],
+  "Physical Round|Passed": ["Documents", "Pending"],
+  "Physical Round|Failed": ["Rejected", "Failed physical round"],
+  "Documents|Verified": ["Offer", "Offer letter awaited"],
+  "Offer|Offer accepted": ["Joined", "Invoice pending"],
+};
+export const OUTCOME_TONE = (o?: string | null) =>
+  !o ? "" : /passed|selected|verified|accepted|confirmed|payment received|responded/i.test(o) ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+    : /fail|reject|declin|not |no-show|no response|dropped|mismatch|took another/i.test(o) ? "bg-rose-50 text-rose-800 border-rose-200"
+      : /hold|pending|awaited/i.test(o) ? "bg-amber-50 text-amber-800 border-amber-200" : "bg-sky-50 text-sky-800 border-sky-200";
 
 export const CLIENT_STATUSES = ["Active", "Prospect", "On Hold", "Inactive"];
 export const PROPERTY_TYPES = ["Hotel", "Resort", "Boutique Hotel", "Service Apartment", "Restaurant", "Banquet / Events", "Cloud Kitchen", "Club", "Hospital / Facility", "Other"];
@@ -84,6 +131,9 @@ export type InterviewLevel = "internal" | "client";
 export const levelOfKind = (kind: string): InterviewLevel => (INTERNAL_KINDS.includes(kind) ? "internal" : "client");
 /** Pipeline stage a candidate moves to when an interview of this kind is scheduled. */
 export const stageForLevel = (level: InterviewLevel) => (level === "internal" ? "Internal Interview" : "Client Interview");
+/** Stage for a specific round: trials and physical rounds have their own stage. */
+export const stageForKind = (kind: string) =>
+  /trial/i.test(kind) ? "Trial" : /physical|trade test/i.test(kind) ? "Physical Round" : stageForLevel(levelOfKind(kind));
 export const INTERVIEW_MODES = ["In-person", "Online", "On-site", "Phone"];
 export const INTERVIEW_STATUSES = ["Scheduled", "Completed", "Rescheduled", "No-show", "Cancelled"];
 export const INTERVIEW_RESULTS = ["Pending", "Passed", "On Hold", "Failed"];
@@ -158,7 +208,8 @@ const KEY = {
   applications: ["crm", "crm_applications"], interviews: ["crm", "crm_interviews"], documents: ["crm", "crm_documents"],
   followups: ["crm", "crm_followups"], tasks: ["crm", "crm_tasks"],
 };
-const opts = { staleTime: 30_000, refetchOnWindowFocus: true };
+// Refetch every 30 s too, so a second computer with the CRM open sees changes made elsewhere.
+const opts = { staleTime: 15_000, refetchOnWindowFocus: true, refetchInterval: 30_000 };
 
 export const useClients = () => useQuery({ queryKey: KEY.clients, queryFn: () => fetchAll<Client>("crm_clients", "name", true), ...opts });
 export const useJobs = () => useQuery({ queryKey: KEY.jobs, queryFn: () => fetchAll<Job>("crm_jobs"), ...opts });
@@ -274,8 +325,9 @@ export const moveStage = async (
   extra: Partial<Application> = {},
 ): Promise<StageResult> => {
   const notes: string[] = [];
-  const patch: Record<string, unknown> = { stage, ...extra };
-  if (stage === "CV Sent to Client" && !app.cv_sent_at) patch.cv_sent_at = new Date().toISOString();
+  // A new stage starts with no result unless one is given.
+  const patch: Record<string, unknown> = { stage, ...(stage !== app.stage && !("outcome" in extra) ? { outcome: null } : {}), ...extra };
+  if (stage === "Client Interview" && !app.cv_sent_at) patch.cv_sent_at = new Date().toISOString();
   if (stage === "Joined" && !app.joined_on && !extra.joined_on) patch.joined_on = app.joining_date || todayISO();
   if (stage === "Offer" && !app.offer_status && !extra.offer_status) patch.offer_status = "Draft";
 
@@ -314,6 +366,25 @@ export const moveStage = async (
   }
 
   return { app: updated, notes };
+};
+
+/**
+ * Records the result of the current stage. Results like "Passed – trial pending" or "Trial passed"
+ * also move the candidate to the next stage. Returns the stage the candidate ends up in.
+ */
+export const setOutcome = async (
+  app: Application,
+  outcome: string | null,
+  ctx: { job?: Job; candidate?: Candidate; applications: Application[]; documents: CrmDocument[] },
+): Promise<string> => {
+  const jobTitle = ctx.job?.title ?? "requirement";
+  await updateRow("crm_applications", app.id, { outcome });
+  await logEvent({ candidate_id: app.candidate_id, job_id: app.job_id, application_id: app.id, kind: "stage", content: `${jobTitle}: ${app.stage} result → ${outcome ?? "cleared"}` });
+  const move = outcome ? OUTCOME_MOVES[`${app.stage}|${outcome}`] : undefined;
+  if (!move) return app.stage;
+  const [next, nextOutcome] = move;
+  await moveStage({ ...app, outcome }, next, ctx, { outcome: nextOutcome, ...(next === "Rejected" ? { rejection_reason: outcome } : {}) });
+  return next;
 };
 
 // ---------------------------------------------------------------------------

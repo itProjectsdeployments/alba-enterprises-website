@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import ExportDialog from "./ExportDialog";
 import { CRM_SOURCES, cleanPhone, formatDate, normalizeCvLink, phoneKey, waLink } from "@/lib/crm";
 import {
-  STAGES, STAGE_VALUES, type Application, type Candidate, logEvent, moveStage, openCv, positionAnswerOf, screeningScore, stageTone, updateRow, useCrm,
+  STAGES, STAGE_VALUES, OUTCOMES, OUTCOME_TONE, type Application, type Candidate, logEvent, moveStage, setOutcome, stagesForJob, openCv, positionAnswerOf, screeningScore, stageTone, updateRow, useCrm,
 } from "@/lib/hr/model";
 import { useAction, useHrUi } from "./ui";
 
@@ -182,7 +182,7 @@ const ApplicationsTable = ({ applications, showJob, jobId }: Props) => {
   const shown = rows.slice(cur * PAGE, cur * PAGE + PAGE);
   const selIds = [...selected].filter((id) => applications.some((a) => a.id === id));
   const allShown = shown.length > 0 && shown.every((r) => selected.has(r.a.id));
-  const colCount = 8 + (showJob ? 1 : 0) + cols.length;
+  const colCount = 9 + (showJob ? 1 : 0) + cols.length;
 
   const toggleAll = () => setSelected((p) => { const n = new Set(p); shown.forEach((r) => (allShown ? n.delete(r.a.id) : n.add(r.a.id))); return n; });
   const toggle = (id: string) => setSelected((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -277,6 +277,10 @@ const ApplicationsTable = ({ applications, showJob, jobId }: Props) => {
     const r = await run(() => moveStage(a, to, ctx(a), extra), { refresh: ["all"] });
     if (r) toast({ title: `${crm.candidate.get(a.candidate_id)?.full_name} → ${to}`, description: r.notes.join(" · ") || undefined });
   };
+  const changeOutcome = async (a: Application, v: string) => {
+    const to = await run(() => setOutcome(a, v || null, ctx(a)), { refresh: ["all"] });
+    if (to && to !== a.stage) toast({ title: `${crm.candidate.get(a.candidate_id)?.full_name}: ${v} → moved to ${to}` });
+  };
   const bulkStage = async (to: string) => {
     if (!to || !selIds.length) return;
     setBusy(true);
@@ -353,7 +357,7 @@ const ApplicationsTable = ({ applications, showJob, jobId }: Props) => {
           <span className="font-semibold">{selIds.length} selected</span>
           <select defaultValue="" disabled={busy} onChange={(e) => { bulkStage(e.target.value); e.target.value = ""; }} className="h-9 rounded-md border px-2 bg-background">
             <option value="">Move to stage…</option>
-            {STAGE_VALUES.map((s) => <option key={s} value={s}>{s}</option>)}
+            {stagesForJob(job?.title).map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
           <Button size="sm" variant="outline" onClick={() => ui.openMove(selIds)}><ArrowRightLeft className="w-4 h-4 mr-1" />Move to another requirement</Button>
           {jobId && <Button size="sm" variant="ghost" className="text-rose-700" onClick={removeFromVacancy}><Trash2 className="w-4 h-4 mr-1" />Remove from vacancy</Button>}
@@ -393,6 +397,7 @@ const ApplicationsTable = ({ applications, showJob, jobId }: Props) => {
                 <Th k="score">Score</Th>
                 <Th k="interview">Next interview</Th>
                 <Th k="stage">Stage</Th>
+                <Th>Result</Th>
                 <Th k="added">Added</Th>
               </tr>
               {job && (
@@ -411,7 +416,7 @@ const ApplicationsTable = ({ applications, showJob, jobId }: Props) => {
                       {CRM_SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </td>
-                  <td colSpan={4} className="px-2 py-1.5">
+                  <td colSpan={5} className="px-2 py-1.5">
                     <Button size="sm" className="h-8" onClick={addRow} disabled={adding || !(draft.__name ?? "").trim()}><Plus className="w-4 h-4 mr-1" />Add row</Button>
                   </td>
                 </tr>
@@ -455,11 +460,20 @@ const ApplicationsTable = ({ applications, showJob, jobId }: Props) => {
                     ))}
                     <td className="px-3 py-1.5 text-xs text-muted-foreground whitespace-nowrap">{c!.source}</td>
                     <td className="px-3 py-1.5 whitespace-nowrap">{score != null ? <span className="inline-flex items-center gap-1"><Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />{score.toFixed(1)}</span> : <span className="text-muted-foreground">—</span>}</td>
-                    <td className="px-3 py-1.5 whitespace-nowrap text-xs">{iv ? new Date(iv).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : <span className="text-muted-foreground">—</span>}</td>
+                    <td className="px-3 py-1.5 whitespace-nowrap text-xs">{iv ? new Date(iv).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : <span className="text-muted-foreground">—</span>}</td>
                     <td className="px-3 py-1.5">
                       <select value={a.stage} onChange={(e) => changeStage(a, e.target.value)} className={`text-xs rounded-full border px-2 py-1 cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary ${stageTone(a.stage)}`}>
-                        {STAGE_VALUES.map((s) => <option key={s} value={s}>{s}</option>)}
+                        {stagesForJob(crm.job.get(a.job_id)?.title, a.stage).map((s) => <option key={s} value={s}>{s}</option>)}
                       </select>
+                    </td>
+                    <td className="px-3 py-1.5">
+                      {OUTCOMES[a.stage] ? (
+                        <select value={a.outcome ?? ""} onChange={(e) => changeOutcome(a, e.target.value)} title="Result of this stage"
+                          className={`text-xs rounded-md border px-2 py-1 cursor-pointer max-w-[190px] focus:outline-none focus:ring-2 focus:ring-primary ${a.outcome ? OUTCOME_TONE(a.outcome) : "bg-background text-muted-foreground"}`}>
+                          <option value="">Result…</option>
+                          {[...(a.outcome && !OUTCOMES[a.stage].includes(a.outcome) ? [a.outcome] : []), ...OUTCOMES[a.stage]].map((o) => <option key={o} value={o}>{o}</option>)}
+                        </select>
+                      ) : <span className="text-muted-foreground">—</span>}
                     </td>
                     <td className="px-3 py-1.5 text-xs text-muted-foreground whitespace-nowrap">{formatDate(a.created_at)}</td>
                   </tr>

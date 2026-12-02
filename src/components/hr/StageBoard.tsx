@@ -71,7 +71,7 @@ const StageBoard = ({ applications, showJob, hideClosed = true }: Props) => {
                     </div>
                     <p className="text-[11px] text-muted-foreground truncate leading-tight">
                       {showJob && j ? <span className="text-primary">{j.title} · </span> : null}
-                      {iv ? <span className="text-amber-700"><CalendarClock className="w-3 h-3 inline -mt-0.5 mr-0.5" />{new Date(iv.scheduled_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
+                      {iv ? <span className="text-amber-700"><CalendarClock className="w-3 h-3 inline -mt-0.5 mr-0.5" />{new Date(iv.scheduled_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>
                         : a.stage === "Offer" && a.joining_date ? <span className="text-lime-700">Joining {formatDate(a.joining_date)}</span>
                         : (a.stage === "Rejected" || a.stage === "Dropped") && a.rejection_reason ? <span className="text-rose-700">{a.rejection_reason}</span>
                         : [c?.phone, c?.city].filter(Boolean).join(" · ") || c?.job_role || " "}

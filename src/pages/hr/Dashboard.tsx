@@ -51,9 +51,9 @@ const Dashboard = () => {
       steps: {
         1: openJobs.length,
         2: crm.candidates.length,
-        3: stageCount(["Sourced", "Screening", "Shortlisted"]),
+        3: stageCount(["Sourced", "Pre-screening"]),
         4: stageCount(["Internal Interview"]),
-        5: stageCount(["CV Sent to Client", "Client Interview"]),
+        5: stageCount(["Shortlisted", "Client Interview", "Trial", "Physical Round"]),
         6: stageCount(["Documents"]),
         7: stageCount(["Offer"]),
         8: crm.followups.filter((f) => f.status === "Pending").length,
@@ -76,7 +76,7 @@ const Dashboard = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-sm text-muted-foreground">{new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</p>
+          <p className="text-sm text-muted-foreground">{new Date().toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric" })}</p>
           <h1 className="text-2xl md:text-3xl font-bold tracking-tight">{greet}{first && first !== "hr" ? `, ${first}` : ""}</h1>
         </div>
         <div className="flex gap-2">
@@ -115,7 +115,7 @@ const Dashboard = () => {
                   <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Interviews & trials</p>
                   <ul className="divide-y">{d.interviewsToday.map((i) => { const l = appLabel(i.application_id); return (
                     <li key={i.id}><button onClick={() => ui.openApplication(i.application_id)} className="w-full flex items-center gap-3 py-2 text-left hover:text-primary">
-                      <span className="text-sm font-semibold w-16 tabular-nums">{new Date(i.scheduled_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</span>
+                      <span className="text-sm font-semibold w-16 tabular-nums">{new Date(i.scheduled_at).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })}</span>
                       <span className="flex-1 min-w-0"><span className="block text-sm font-medium truncate">{l.name}</span><span className="block text-xs text-muted-foreground truncate">{i.kind} · {l.job}</span></span>
                       <Pill tone="bg-amber-50 text-amber-800 border-amber-200">{i.mode}</Pill>
                     </button></li>); })}</ul>

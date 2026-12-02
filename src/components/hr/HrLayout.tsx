@@ -62,9 +62,9 @@ const HrLayout = ({ children, onImport }: Props) => {
     return {
       1: crm.jobs.filter((j) => j.status === "Open").length,
       2: crm.candidates.filter((c) => c.status === "New").length,
-      3: stageCount(["Sourced", "Screening", "Shortlisted"]),
+      3: stageCount(["Sourced", "Pre-screening"]),
       4: crm.interviews.filter((i) => i.status === "Scheduled" && i.scheduled_at.slice(0, 10) >= today && levelOfKind(i.kind) === "internal").length,
-      5: stageCount(["CV Sent to Client", "Client Interview"]),
+      5: stageCount(["Shortlisted", "Client Interview", "Trial", "Physical Round"]),
       6: stageCount(["Documents"]),
       7: stageCount(["Offer"]),
       8: crm.followups.filter((f) => f.status === "Pending" && f.due_date <= today).length,
