@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { formatDate, formatDateTime, waLink } from "@/lib/crm";
-import { JOB_STATUSES, JOB_STATUS_TONE, PRIORITY_TONE, deleteRow, logEvent, updateRow, useActivities, useCrm, type Job } from "@/lib/hr/model";
+import { JOB_STATUSES, JOB_STATUS_TONE, PRIORITY_TONE, deleteRow, intakeKeys, logEvent, updateRow, useActivities, useCrm, type Job } from "@/lib/hr/model";
 import { Card, NativeSelect, Pill, useAction, useHrUi } from "@/components/hr/ui";
 import { JobDialog } from "@/components/hr/dialogs";
 import StageBoard from "@/components/hr/StageBoard";
@@ -160,7 +160,7 @@ const RequirementDetail = () => {
             <Info label="Benefits" value={job.benefits} />
             <Info label="Target joining" value={job.target_date ? formatDate(job.target_date) : null} />
             <Info label="Created" value={formatDate(job.created_at)} />
-            <Info label="Google Form (auto-import)" value={job.intake_key ? (/^https?:\/\//i.test(job.intake_key) ? "Linked spreadsheet ✓" : job.intake_key) : null} />
+            <Info label="Google Form (auto-import)" value={job.intake_key ? (intakeKeys(job.intake_key).length > 1 ? `${intakeKeys(job.intake_key).length} forms linked ✓` : /^https?:\/\//i.test(job.intake_key) ? "Linked spreadsheet ✓" : job.intake_key) : null} />
           </div>
           {job.skills && <div className="mt-4"><p className="text-xs text-muted-foreground">Key skills / must-haves</p><p className="text-sm">{job.skills}</p></div>}
           {job.description && <div className="mt-4"><p className="text-xs text-muted-foreground">Description & client notes</p><p className="text-sm whitespace-pre-wrap">{job.description}</p></div>}

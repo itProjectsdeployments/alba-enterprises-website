@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { formatDateTime } from "@/lib/crm";
-import { useCrm } from "@/lib/hr/model";
+import { intakeKeys, useCrm } from "@/lib/hr/model";
 import { Card, PageHeader, Pill, StatCard } from "@/components/hr/ui";
 import { FormsTable } from "@/components/hr/FormLink";
 
@@ -197,7 +197,7 @@ const GoogleForms = () => {
                 {linkedJobs.map((j) => (
                   <li key={j.id} className="py-2 flex items-center gap-2">
                     <Link to={`/hr/requirements/${j.id}`} className="font-medium hover:text-primary flex-1 truncate">{j.title}</Link>
-                    <Pill tone="bg-emerald-50 text-emerald-700 border-emerald-200">{j.intake_key}</Pill>
+                    <Pill tone="bg-emerald-50 text-emerald-700 border-emerald-200">{(() => { const n = intakeKeys(j.intake_key).length; return n > 1 ? `${n} forms` : /^https?:/i.test(j.intake_key!) ? "Spreadsheet linked" : j.intake_key; })()}</Pill>
                   </li>
                 ))}
               </ul>

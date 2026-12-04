@@ -7,15 +7,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { formatDateTime } from "@/lib/crm";
-import { type Job, intakeMatches, linkFormToJob, listForms, routeFormApplicant, sheetIdFromLink, useCrm } from "@/lib/hr/model";
+import { type Job, intakeKeys, intakeMatches, linkFormToJob, listForms, routeFormApplicant, sheetIdFromLink, useCrm } from "@/lib/hr/model";
 import { Card, NativeSelect, Pill, useAction } from "./ui";
 
 const useLinker = () => {
   const crm = useCrm();
   const run = useAction();
   const { toast } = useToast();
-  return async (formKey: string, jobId: string | null, unlinkJobId?: string) => {
-    const n = await run(() => linkFormToJob(formKey, jobId, { jobs: crm.jobs, candidates: crm.candidates, candidateMap: crm.candidate }, unlinkJobId), {
+  return async (formKey: string, jobId: string | null, unlinkJobId?: string, replace = false) => {
+    const n = await run(() => linkFormToJob(formKey, jobId, { jobs: crm.jobs, candidates: crm.candidates, candidateMap: crm.candidate }, unlinkJobId, { replace }), {
       refresh: ["crm_jobs", "crm_applications", "crm_candidates"],
     });
     if (n === undefined) return;
@@ -46,7 +46,7 @@ export const FormsTable = () => {
       ) : (
         <div className="divide-y border rounded-lg">
           {forms.map((f) => {
-            const key = f.jobs[0]?.intake_key || f.title;
+            const key = f.link || f.title;
             return (
               <div key={f.title + f.latest} className="px-4 py-3 space-y-2">
                 <div className="flex flex-wrap items-center gap-3">
@@ -90,83 +90,80 @@ const ago = (iso?: string | null) => {
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : formatDateTime(iso);
 };
 
-/** Requirement page: link this vacancy to its Google Form response spreadsheet. */
-export const RequirementFormCard = ({ job }: { job: Job }) => {
-  const crm = useCrm();
-  const link = useLinker();
-  const [manual, setManual] = useState("");
-  const linked = job.intake_key;
-  const linkedSheet = sheetIdFromLink(linked);
-  // Linked by form name: find its spreadsheet from responses already received, to show sync health.
-  const sheetId = linkedSheet || (linked ? String(((crm.candidates.find((c) => intakeMatches(linked, c))?.extra as Record<string, unknown> | null)?._sheet_id) ?? "") : "") || null;
-  // People actually on this vacancy who came from the form (matches what the table shows).
-  const routed = linked ? crm.applications.filter((x) => { const c = crm.candidate.get(x.candidate_id); return x.job_id === job.id && !!c && intakeMatches(linked, c); }).length : 0;
-  const total = linked ? crm.candidates.filter((c) => intakeMatches(linked, c)).length : 0;
-  const shared = linked ? crm.jobs.filter((j) => j.id !== job.id && j.intake_key === linked) : [];
-
+/** Sync health of one linked spreadsheet. */
+const SheetStatus = ({ sheetId }: { sheetId: string }) => {
   const status = useQuery({
     queryKey: ["crm", "crm_settings", "sheet_status", sheetId],
-    enabled: !!sheetId,
     refetchInterval: 60_000,
     queryFn: async () => {
       const { data } = await supabase.from("crm_settings").select("value").eq("key", `sheet_status:${sheetId}`).maybeSingle();
       try { return data?.value ? (JSON.parse(data.value) as { checked_at?: string; last_received?: string; error?: string | null; rows?: number }) : null; } catch { return null; }
     },
   });
+  if (status.data?.error) return <p className="text-xs text-rose-700">⚠ {status.data.error}</p>;
+  if (status.data?.checked_at) return <p className="text-xs text-emerald-700">✓ Syncing · checked {ago(status.data.checked_at)}{status.data.rows != null ? ` · ${status.data.rows} row(s)` : ""}</p>;
+  return <p className="text-xs text-amber-700">Waiting for the first sync (up to 5 min). <Link to="/hr/google-forms" className="underline">Setup steps</Link></p>;
+};
+
+/** Requirement page: the Google Form(s) this vacancy collects applicants from. A vacancy can have several. */
+export const RequirementFormCard = ({ job }: { job: Job }) => {
+  const crm = useCrm();
+  const link = useLinker();
+  const [manual, setManual] = useState("");
+  const keys = intakeKeys(job.intake_key);
+  const titleOf = (k: string) => {
+    const c = crm.candidates.find((x) => intakeMatches(k, x));
+    return (c ? String(((c.extra as Record<string, unknown> | null) || {})["Google Form"] ?? "") : "") || (sheetIdFromLink(k) ? "Response spreadsheet" : k);
+  };
+  const sheetOf = (k: string) => sheetIdFromLink(k) || String(((crm.candidates.find((c) => intakeMatches(k, c))?.extra as Record<string, unknown> | null) || {})._sheet_id ?? "") || null;
+  const routed = keys.length ? crm.applications.filter((x) => { const c = crm.candidate.get(x.candidate_id); return x.job_id === job.id && !!c && intakeMatches(job.intake_key, c); }).length : 0;
+  const shared = crm.jobs.filter((j) => j.id !== job.id && intakeKeys(j.intake_key).some((k) => keys.some((m) => m === k || (sheetIdFromLink(m) && sheetIdFromLink(m) === sheetIdFromLink(k)))));
 
   const value = manual.trim();
   const looksLikeForm = /docs\.google\.com\/forms\//.test(value);
+  const already = keys.includes(value);
 
   return (
     <Card title="Google Form" icon={ClipboardList}>
-      {linked ? (
-        <div className="space-y-3">
-          <p className="text-sm">
-            Applicants from {linkedSheet ? <a href={linked} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary hover:underline">this response spreadsheet</a> : <strong>"{linked}"</strong>} are added to this vacancy automatically.
-          </p>
-          {sheetId && (
-            status.data?.error ? (
-              <p className="text-xs rounded-md bg-rose-50 border border-rose-200 text-rose-900 p-2">⚠ {status.data.error}</p>
-            ) : status.data?.checked_at ? (
-              <p className="text-xs rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 p-2">
-                ✓ Syncing: checked {ago(status.data.checked_at)}{status.data.rows != null ? `, ${status.data.rows} row(s) in the sheet` : ""}.
-              </p>
-            ) : (
-              <p className="text-xs rounded-md bg-amber-50 border border-amber-200 text-amber-900 p-2">
-                Waiting for the first sync (up to 5 minutes). Nothing after that? Make sure the Alba Recruit script is set up once: <Link to="/hr/google-forms" className="underline">see steps</Link>.
-              </p>
-            )
-          )}
-          {shared.length > 0 && (
-            <p className="text-xs rounded-md bg-sky-50 border border-sky-200 text-sky-900 p-2">
-              Shared with {shared.map((j) => j.title).join(", ")}: applicants are sorted by the position they chose in the form.
-            </p>
-          )}
-          <p className="text-xs text-muted-foreground">{routed} applicant(s) for this vacancy{shared.length ? ` (out of ${total} form responses)` : ""}.</p>
-          <div className="rounded-md border p-3 space-y-2">
-            <p className="text-xs font-medium">Wrong form? Use this vacancy's own spreadsheet instead:</p>
-            <div className="flex gap-2">
-              <Input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Paste response spreadsheet link" className="h-9" />
-              <Button size="sm" disabled={!value || looksLikeForm || value === linked} onClick={async () => { await link(value, job.id); setManual(""); }}>Switch</Button>
+      <div className="space-y-3">
+        {keys.length ? (
+          <>
+            <p className="text-sm">Applicants from {keys.length === 1 ? "this form are" : `these ${keys.length} forms are`} added to this vacancy automatically{shared.length ? ", sorted by the position they chose" : ""}.</p>
+            <div className="space-y-2">
+              {keys.map((k) => {
+                const sid = sheetOf(k);
+                return (
+                  <div key={k} className="rounded-md border p-2.5 flex items-start gap-2 min-w-0">
+                    <div className="flex-1 min-w-0">
+                      {sheetIdFromLink(k)
+                        ? <a href={k} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-primary hover:underline break-words">{titleOf(k)}</a>
+                        : <p className="text-sm font-medium break-words">"{k}"</p>}
+                      {sid && <SheetStatus sheetId={sid} />}
+                    </div>
+                    <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0 text-muted-foreground hover:text-rose-700" title="Unlink this form" aria-label="Unlink this form" onClick={() => link(k, null, job.id)}><Unlink className="w-3.5 h-3.5" /></Button>
+                  </div>
+                );
+              })}
             </div>
-            {looksLikeForm && <p className="text-xs text-rose-700">That is the form link. Please paste the <strong>response spreadsheet</strong> link (Responses → View in Sheets).</p>}
-          </div>
-          <Button size="sm" variant="outline" onClick={() => link(linked, null, job.id)}><Unlink className="w-4 h-4 mr-1" />Unlink</Button>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">
-            Paste the link of this vacancy's <strong>response spreadsheet</strong> (in the form: Responses → View in Sheets, then copy the address). Applicants will appear here automatically.
-          </p>
+            {shared.length > 0 && (
+              <p className="text-xs rounded-md bg-sky-50 border border-sky-200 text-sky-900 p-2">Also used for {shared.map((j) => j.title).join(", ")}.</p>
+            )}
+            <p className="text-xs text-muted-foreground">{routed} applicant(s) from these forms on this vacancy.</p>
+          </>
+        ) : (
+          <p className="text-sm text-muted-foreground">Paste the link of this vacancy's <strong>response spreadsheet</strong> (in the form: Responses → View in Sheets, then copy the address). Applicants will appear here automatically.</p>
+        )}
+        <div className="space-y-2">
+          {keys.length > 0 && <p className="text-xs font-medium">Add another form's response spreadsheet:</p>}
           <div className="flex gap-2">
-            <Input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" />
-            <Button size="sm" disabled={!value || looksLikeForm} onClick={async () => { await link(value, job.id); setManual(""); }}>Link</Button>
+            <Input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" className="h-9" />
+            <Button size="sm" disabled={!value || looksLikeForm || already} onClick={async () => { await link(value, job.id); setManual(""); }}>{keys.length ? "Add" : "Link"}</Button>
           </div>
           {looksLikeForm && <p className="text-xs text-rose-700">That is the form link. Please paste the <strong>response spreadsheet</strong> link (Responses → View in Sheets).</p>}
-          <p className="text-xs text-muted-foreground">One form for two positions? Paste the same spreadsheet link on both vacancies.</p>
-          <Link to="/hr/google-forms" className="text-xs text-primary">First time? Set up the sync once</Link>
+          <p className="text-xs text-muted-foreground">Existing applicants are added only if the position they chose matches this vacancy.</p>
+          {!keys.length && <Link to="/hr/google-forms" className="text-xs text-primary">First time? Set up the sync once</Link>}
         </div>
-      )}
+      </div>
     </Card>
   );
 };

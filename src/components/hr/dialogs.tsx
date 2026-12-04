@@ -146,7 +146,7 @@ export const JobDialog = ({ open, onOpenChange, initial, onSaved, onNewClient: _
           <F label="Target joining date"><Input type="date" value={f.target_date ?? ""} onChange={(e) => set("target_date", e.target.value)} /></F>
           <F label="Status"><NativeSelect value={f.status} onChange={(v) => set("status", v)} options={JOB_STATUSES} /></F>
           <F label="Key skills / must-haves" className="sm:col-span-3"><Input value={f.skills ?? ""} onChange={(e) => set("skills", e.target.value)} placeholder="e.g. Opera PMS, fluent English, tandoor experience" /></F>
-          <F label="Google Form name (auto-add applicants)" className="sm:col-span-3"><Input value={f.intake_key ?? ""} onChange={(e) => set("intake_key", e.target.value)} placeholder="Exact title of the Google Form for this job, e.g. Commis I – Goa Hiring" /></F>
+          <F label="Google Form(s) — response spreadsheet link or form title, one per line" className="sm:col-span-3"><Textarea rows={2} value={f.intake_key ?? ""} onChange={(e) => set("intake_key", e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" /></F>
           <F label="Job description & notes from client" className="sm:col-span-3"><Textarea rows={4} value={f.description ?? ""} onChange={(e) => set("description", e.target.value)} /></F>
         </div>
         <DialogFooter><Button onClick={save} disabled={busy || !f.title?.trim()}>{busy && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Save requirement</Button></DialogFooter>

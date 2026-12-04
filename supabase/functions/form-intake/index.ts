@@ -21,6 +21,8 @@ const cors = {
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: cors });
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+/** A vacancy's form links: one per line (spreadsheet link or form title). */
+const keysOf = (k: unknown) => String(k ?? "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
 
 const FIELDS: [string, string[]][] = [
   ["full_name", ["name", "fullname", "candidatename", "yourname", "applicantname", "firstname"]],
@@ -120,9 +122,11 @@ Deno.serve(async (req) => {
       const byTitle = new Set<string>();
       for (const j of data || []) {
         if (j.status === "Closed" || j.status === "Filled") continue;
-        const id = String(j.intake_key).match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/)?.[1];
-        if (id) add(id, String(j.intake_key).match(/[#&?]gid=(\d+)/)?.[1] ?? null);
-        else if (squash(String(j.intake_key))) byTitle.add(squash(String(j.intake_key)));
+        for (const k of keysOf(j.intake_key)) {
+          const id = k.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/)?.[1];
+          if (id) add(id, k.match(/[#&?]gid=(\d+)/)?.[1] ?? null);
+          else if (squash(k)) byTitle.add(squash(k));
+        }
       }
       // Requirements linked by form name: find that form's spreadsheet from responses already received.
       if (byTitle.size) {
@@ -153,9 +157,11 @@ Deno.serve(async (req) => {
     };
     const ranked = (jobs || [])
       .map((j) => {
-        const key = j.intake_key || "";
-        const link = byLink(key);
-        const score = link ? link + 10 : squash(key) && squash(key) === squash(formTitle) ? 5 : squash(key) && squash(formTitle).includes(squash(key)) ? 1 : 0;
+        // A vacancy may be linked to several forms (one link per line); the best-matching link counts.
+        const score = Math.max(0, ...keysOf(j.intake_key).map((key) => {
+          const link = byLink(key);
+          return link ? link + 10 : squash(key) && squash(key) === squash(formTitle) ? 5 : squash(key) && squash(formTitle).includes(squash(key)) ? 1 : 0;
+        }));
         return { j, score };
       })
       .filter((x) => x.score > 0)
@@ -168,7 +174,8 @@ Deno.serve(async (req) => {
     const strong = ranked.filter((x) => x.score >= 5);
     const linkedJobs = (strong.length ? strong : ranked).map((x) => x.j);
     const pickJob = (answer: string) => {
-      if (linkedJobs.length <= 1) return linkedJobs[0] ?? null;
+      // Even with one linked vacancy, someone who clearly chose a different position is not added to it.
+      if (linkedJobs.length <= 1) return linkedJobs[0] && (!answer.trim() || positionScore(answer, linkedJobs[0].title) > 0) ? linkedJobs[0] : null;
       const best = linkedJobs.map((j) => ({ j, s: positionScore(answer, j.title) })).sort((a, b) => b.s - a.s)[0];
       return best && best.s > 0 ? best.j : null;
     };

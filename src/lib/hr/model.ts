@@ -426,8 +426,18 @@ export const positionScore = (answer: string, title: string) => {
   return Math.max(1, overlap * 10 + (contains ? 5 : 0) - (tt.length - overlap) * 2);
 };
 
-/** Does a requirement's link (form title, or response-spreadsheet URL with optional #gid=) match this form response? */
-export const intakeMatches = (key: string | null | undefined, c: Candidate) => {
+/** A vacancy's form links: one per line (response-spreadsheet link or form title). */
+export const intakeKeys = (k?: string | null) => String(k ?? "").split(/\n+/).map((x) => x.trim()).filter(Boolean);
+/** Spreadsheet link that identifies exactly one form's responses (title alone can be shared by different forms). */
+export const sheetLinkOf = (c: Candidate) => {
+  const id = String(extraOf(c)._sheet_id ?? "");
+  const gid = String(extraOf(c)._sheet_gid ?? "");
+  return id ? `https://docs.google.com/spreadsheets/d/${id}/edit${gid ? `#gid=${gid}` : ""}` : null;
+};
+
+/** Does any of a requirement's links (form title, or response-spreadsheet URL with optional #gid=) match this form response? */
+export const intakeMatches = (key: string | null | undefined, c: Candidate) => intakeKeys(key).some((k) => intakeKeyMatches(k, c));
+const intakeKeyMatches = (key: string, c: Candidate) => {
   if (!key || c.source !== "Google Form") return false;
   const id = sheetIdFromLink(key);
   if (id) {
@@ -445,8 +455,9 @@ export const intakeMatches = (key: string | null | undefined, c: Candidate) => {
  */
 export const routeFormApplicant = (c: Candidate, jobs: Job[]) => {
   const linked = jobs.filter((j) => intakeMatches(j.intake_key, c));
-  if (linked.length <= 1) return linked[0] ?? null;
   const answer = positionAnswerOf(c);
+  // Even with one linked vacancy, someone who clearly chose a different position is not added to it.
+  if (linked.length <= 1) return linked[0] && (!answer.trim() || positionScore(answer, linked[0].title) > 0) ? linked[0] : null;
   const best = linked.map((j) => ({ j, s: positionScore(answer, j.title) })).sort((p, q) => q.s - p.s)[0];
   return best && best.s > 0 ? best.j : null;
 };
@@ -463,7 +474,7 @@ export const listForms = (candidates: Candidate[], jobs: Job[]) => {
     else { cur.count++; if (c.created_at > cur.latest) cur.latest = c.created_at; }
   });
   return [...m.values()]
-    .map((f) => ({ title: f.title, count: f.count, latest: f.latest, jobs: jobs.filter((j) => intakeMatches(j.intake_key, f.sample)) }))
+    .map((f) => ({ title: f.title, count: f.count, latest: f.latest, link: sheetLinkOf(f.sample), jobs: jobs.filter((j) => intakeMatches(j.intake_key, f.sample)) }))
     .sort((p, q) => q.latest.localeCompare(p.latest));
 };
 
@@ -472,17 +483,27 @@ export const listForms = (candidates: Candidate[], jobs: Job[]) => {
  * requirement with jobId = null. A form may be linked to several requirements (one form for
  * several positions). People who already applied are added now, routed by the position they chose.
  */
-export const linkFormToJob = async (formKey: string, jobId: string | null, ctx: { jobs: Job[]; candidates: Candidate[]; candidateMap: Map<string, Candidate> }, unlinkJobId?: string) => {
+export const linkFormToJob = async (formKey: string, jobId: string | null, ctx: { jobs: Job[]; candidates: Candidate[]; candidateMap: Map<string, Candidate> }, unlinkJobId?: string, opts: { replace?: boolean } = {}) => {
   const key = formKey.trim();
   if (!jobId) {
-    if (unlinkJobId) await db.from("crm_jobs").update({ intake_key: null }).eq("id", unlinkJobId);
+    // Unlink just this form from the vacancy; its other forms stay linked.
+    const j = ctx.jobs.find((x) => x.id === unlinkJobId);
+    if (unlinkJobId) {
+      const rest = intakeKeys(j?.intake_key).filter((k) => k !== key && !(sheetIdFromLink(k) && sheetIdFromLink(k) === sheetIdFromLink(key)));
+      await db.from("crm_jobs").update({ intake_key: rest.length ? rest.join("\n") : null }).eq("id", unlinkJobId);
+    }
     return 0;
   }
-  await db.from("crm_jobs").update({ intake_key: key }).eq("id", jobId);
   const job = ctx.jobs.find((j) => j.id === jobId);
   if (!job) return 0;
-  const jobsAfter = ctx.jobs.map((j) => (j.id === jobId ? { ...j, intake_key: key } : j));
-  const applicants = ctx.candidates.filter((c) => routeFormApplicant(c, jobsAfter)?.id === jobId).map((c) => c.id);
+  // Linking adds this form to the vacancy's forms (a vacancy can collect from several forms); "replace" switches.
+  const current = opts.replace ? [] : intakeKeys(job.intake_key);
+  const merged = current.includes(key) ? current : [...current, key];
+  const value = merged.join("\n");
+  await db.from("crm_jobs").update({ intake_key: value }).eq("id", jobId);
+  const jobsAfter = ctx.jobs.map((j) => (j.id === jobId ? { ...j, intake_key: value } : j));
+  // Only people from the form just linked, routed by the position they chose.
+  const applicants = ctx.candidates.filter((c) => intakeKeyMatches(key, c) && routeFormApplicant(c, jobsAfter)?.id === jobId).map((c) => c.id);
   if (!applicants.length) return 0;
   await logEvent({ job_id: jobId, kind: "note", content: `Linked to Google Form "${key}"` });
   return addCandidatesToJob(job, applicants, ctx.candidateMap);
